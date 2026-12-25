@@ -1,3 +1,18 @@
+"""Core pipeline: prompt construction, model call, retry, guardrails, validation.
+
+Per message, ``triage_message`` does:
+
+1. sanitize the text and wrap it in ``<<<MESSAGE>>> ... <<<END_MESSAGE>>>``;
+2. call the provider (``llm_client.generate_json``), retrying only transient
+   per-minute 429s with 4s/8s/16s backoff (4 attempts total);
+3. ``json.loads`` the response;
+4. ``guardrails.apply_guardrails`` on the parsed dict and the raw text;
+5. validate into ``schema.TriageResult``.
+
+Any API error, unparseable JSON, or validation failure in steps 2, 3 and 5
+returns ``_fallback_result`` (category=other, P3, needs_human=True,
+confidence=0.0, flag ``triage_error``) instead of raising.
+"""
 import json
 import time
 
@@ -43,6 +58,7 @@ Rules:
 
 
 def _fallback_result(msg_id: str, error: str) -> TriageResult:
+    """Fail-safe result routed to a human, with the error string preserved."""
     return TriageResult(
         id=msg_id,
         category="other",
@@ -57,6 +73,13 @@ def _fallback_result(msg_id: str, error: str) -> TriageResult:
 
 
 def triage_message(msg_id: str, text: str) -> TriageResult:
+    """Triage one message end to end and return a validated result.
+
+    ``latency_ms`` is wall-clock time from before the first attempt until
+    the successful response, so it includes any 429 backoff sleeps.
+    ``input_tokens``/``output_tokens`` are as reported by the provider.
+    Fallback results carry no latency or token counts.
+    """
     safe_text = sanitize_for_prompt(text)
     user_prompt = f"<<<MESSAGE>>>\n{safe_text}\n<<<END_MESSAGE>>>"
 
@@ -101,6 +124,11 @@ def triage_message(msg_id: str, text: str) -> TriageResult:
 
 
 def triage_batch(messages: list[dict], delay_s: float = 0.0) -> list[TriageResult]:
+    """Triage messages sequentially, sleeping ``delay_s`` between calls.
+
+    Each message is a dict with ``id`` and optional ``text``. The delay is a
+    fixed rate-limit spacer and is not included in any result's latency.
+    """
     results = []
     for i, m in enumerate(messages):
         if i > 0 and delay_s:

@@ -1,3 +1,9 @@
+"""Command-line runner: triage a dataset, optionally score it.
+
+Run from the repository root: ``python cli.py --eval``. Writes all results
+to ``--out`` (default ``results.json``) and, with ``--eval``, the full
+evaluation report to ``eval_report.json`` in the current directory.
+"""
 import argparse
 import json
 import sys
@@ -15,11 +21,13 @@ console = Console()
 
 
 def load_json(path: str):
+    """Read a UTF-8 JSON file."""
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
 def print_table(results):
+    """Print results as a rich table (summary truncated to 60 chars)."""
     table = Table(title="Triage Results")
     for col in ["id", "category", "priority", "needs_human", "confidence", "summary"]:
         table.add_column(col)
@@ -36,7 +44,8 @@ def print_table(results):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="FRONTLINE message triage CLI")
+    """Parse args, run the batch, save results, and optionally evaluate."""
+    parser = argparse.ArgumentParser(description="llm-agent-evaluation-harness: message triage + evaluation CLI")
     parser.add_argument("--messages", default="data/messages.json")
     parser.add_argument("--ground-truth", default="data/ground_truth.json")
     parser.add_argument("--out", default="results.json")

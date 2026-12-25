@@ -9,6 +9,7 @@ MOCK_TICKETS = {
 
 
 def lookup_ticket_status(ticket_id: str) -> dict:
+    """Return the mocked ticket record, or ``{"status": "not_found"}``."""
     return MOCK_TICKETS.get(ticket_id, {"status": "not_found"})
 
 

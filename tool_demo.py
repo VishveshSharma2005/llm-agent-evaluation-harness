@@ -23,6 +23,7 @@ TOOL_AWARE_SYSTEM_PROMPT = SYSTEM_PROMPT + (
 
 
 def main():
+    """Run one hard-coded ticket-follow-up message through the tool-calling path."""
     message = "just checking in on ticket #48213 from last week, any update?"
     safe_text = sanitize_for_prompt(message)
     user_prompt = f"<<<MESSAGE>>>\n{safe_text}\n<<<END_MESSAGE>>>"

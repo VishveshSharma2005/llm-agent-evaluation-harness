@@ -1,6 +1,12 @@
 """Thin provider abstraction so triage.py doesn't care whether we're calling
 Gemini or Groq. Both are OpenAI-JSON-mode-ish; we normalize to
-(raw_text, input_tokens, output_tokens)."""
+(raw_text, input_tokens, output_tokens).
+
+Provider is chosen once, at import time, from ``LLM_PROVIDER`` (``groq`` by
+default, or ``gemini``). Model ids come from ``GROQ_MODEL`` / ``GEMINI_MODEL``
+and are read on every call. All calls use JSON output mode and
+temperature 0.1. No retries happen here; see ``triage.triage_message``.
+"""
 import os
 
 try:
@@ -14,6 +20,9 @@ PROVIDER = os.environ.get("LLM_PROVIDER", "groq").lower()
 
 
 class LLMResponse:
+    """Provider-neutral response: raw text plus token usage (``None`` if the
+    provider did not report it)."""
+
     def __init__(self, text: str, input_tokens: int | None, output_tokens: int | None):
         self.text = text
         self.input_tokens = input_tokens
@@ -21,6 +30,7 @@ class LLMResponse:
 
 
 def _groq_generate(system_prompt: str, user_prompt: str) -> LLMResponse:
+    """Single JSON-mode chat completion on Groq (``GROQ_MODEL``)."""
     from groq import Groq
 
     api_key = os.environ.get("GROQ_API_KEY")
@@ -46,6 +56,7 @@ def _groq_generate(system_prompt: str, user_prompt: str) -> LLMResponse:
 
 
 def _gemini_generate(system_prompt: str, user_prompt: str) -> LLMResponse:
+    """Single JSON-mime-type generation on Gemini (``GEMINI_MODEL``)."""
     from google import genai
     from google.genai import types
 
@@ -72,6 +83,11 @@ def _gemini_generate(system_prompt: str, user_prompt: str) -> LLMResponse:
 
 
 def generate_json(system_prompt: str, user_prompt: str) -> LLMResponse:
+    """Call the configured provider once and return its raw JSON text.
+
+    Raises whatever the provider SDK raises (network errors, 429s, missing
+    API key); callers are responsible for catching and retrying.
+    """
     if PROVIDER == "gemini":
         return _gemini_generate(system_prompt, user_prompt)
     return _groq_generate(system_prompt, user_prompt)
@@ -80,7 +96,17 @@ def generate_json(system_prompt: str, user_prompt: str) -> LLMResponse:
 def groq_generate_with_tools(system_prompt: str, user_prompt: str, tools_spec: list, tool_impls: dict) -> LLMResponse:
     """Groq-only: lets the model call a function (e.g. ticket lookup) before
     producing its final JSON triage. One tool round-trip max, then a final
-    JSON-mode call to lock the output schema."""
+    JSON-mode call to lock the output schema.
+
+    Used only by ``tool_demo.py``; the main triage pipeline does not call it.
+    Always makes two API calls (tool-choice call, then JSON-mode call) and
+    returns token usage summed across both. Exceptions are not caught.
+
+    Args:
+        tools_spec: OpenAI-style tool definitions passed to the API.
+        tool_impls: Map of tool name to Python callable; an unknown name
+            yields ``{"error": "unknown_tool"}`` as the tool result.
+    """
     import json as _json
 
     from groq import Groq

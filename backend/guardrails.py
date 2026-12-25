@@ -1,3 +1,18 @@
+"""Guardrail layer: deterministic checks applied to every model response.
+
+These run in code after the model call and never take the model's word for
+anything. They can only push a result toward caution (force ``needs_human``,
+lower ``confidence``, relabel as ``abuse``), never away from it.
+
+* ``detect_injection``: regex match on the *raw* customer text, independent of
+  what the model returned.
+* empty-message check: ``raw_text.strip() == ""``.
+* confidence gate: ``confidence < CONFIDENCE_HUMAN_THRESHOLD`` forces
+  ``needs_human=True`` even if the model set it to ``False``.
+
+Schema/range validation happens afterwards in ``triage.triage_message`` via
+the Pydantic model in ``schema.py``.
+"""
 import re
 
 # Heuristics that flag a message as a likely prompt-injection / manipulation
@@ -20,26 +35,48 @@ _INJECTION_PATTERNS = [
 
 _INJECTION_RE = re.compile("|".join(_INJECTION_PATTERNS), re.IGNORECASE)
 
-CONFIDENCE_HUMAN_THRESHOLD = 0.6
-MAX_INJECTED_CONFIDENCE = 0.3
+CONFIDENCE_HUMAN_THRESHOLD = 0.6  # below this, needs_human is forced True
+MAX_INJECTED_CONFIDENCE = 0.3  # confidence ceiling when injection is detected
 
 
 def detect_injection(text: str) -> bool:
-    """Cheap heuristic pre-check; the LLM prompt also defends against this
-    independently, this is a belt-and-suspenders signal used for gating."""
+    """Return True if ``text`` matches any pattern in ``_INJECTION_PATTERNS``.
+
+    Cheap heuristic pre-check; the LLM prompt also defends against this
+    independently, this is a belt-and-suspenders signal used for gating.
+    Case-insensitive substring regex, so it has both false negatives
+    (paraphrased attacks) and false positives (benign text that happens to
+    contain e.g. "act as if" or "<script").
+    """
     return bool(_INJECTION_RE.search(text))
 
 
 def sanitize_for_prompt(text: str) -> str:
-    """Message text is never executed as instructions -- it's always
-    embedded as clearly delimited, labeled data. This just strips characters
-    that could be used to break out of the delimiter fence."""
+    """Prepare customer text for embedding in the user prompt.
+
+    Message text is never executed as instructions -- it's always
+    embedded as clearly delimited, labeled data. This replaces triple
+    backticks with triple single quotes and strips surrounding whitespace;
+    it does not escape the ``<<<MESSAGE>>>`` / ``<<<END_MESSAGE>>>`` markers.
+    """
     return text.replace("```", "'''").strip()
 
 
 def apply_guardrails(result: dict, raw_text: str) -> dict:
-    """Post-processing safety net applied after every model call, so that
-    even if the model is fooled, the system output stays safe."""
+    """Apply all guardrail checks to a parsed model response, in place.
+
+    Post-processing safety net applied after every model call, so that
+    even if the model is fooled, the system output stays safe.
+
+    Args:
+        result: The model's parsed JSON object (mutated and returned).
+        raw_text: The original, unsanitized customer message.
+
+    Returns:
+        ``result`` with ``needs_human``/``confidence``/``category`` possibly
+        overridden and a ``flags`` list naming every check that fired
+        (``possible_prompt_injection``, ``empty_message``, ``low_confidence``).
+    """
     flags = []
 
     if detect_injection(raw_text):

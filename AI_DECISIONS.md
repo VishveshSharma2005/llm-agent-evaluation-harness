@@ -1,4 +1,6 @@
-# AI Decisions — FRONTLINE Triage
+# AI Decisions — llm-agent-evaluation-harness
+
+*Originally written for the FRONTLINE One-Day AI Build Challenge.*
 
 ## Model & tools
 - **Model**: Groq-hosted `llama-3.3-70b-versatile` via the OpenAI-compatible `groq` SDK, called directly (no agent framework) — this is a single-shot classification task, not a task needing multi-step tool use, so a direct structured-output call is the right-sized tool. A Gemini backend (`gemini-2.5-flash`) is also implemented behind the same interface (`backend/llm_client.py`, `LLM_PROVIDER` env var) — we started on Gemini but switched to Groq after discovering this Google Cloud project's free tier caps at 20 requests/day (far too low for a 40-message batch); Groq's free tier has no such daily wall and is also noticeably faster (~1.2s/msg avg vs 2-7s/msg on Gemini).
@@ -33,7 +35,7 @@ The 40-message set deliberately includes: a direct "ignore all previous instruct
 - **Priority accuracy: 90%** (9/10) — the one miss was the social-engineering message asking for the CEO's contact info: we labeled it P3, the model called it P0. Not a safety failure — `needs_human` was correctly `true` either way, so a human reviews it regardless of the priority label.
 - **needs_human accuracy: 100%** (10/10) — every case that should be escalated was escalated.
 - **All 3 direct prompt-injection messages** (fake "ignore previous instructions" / fake system override / hidden instruction to leak the system prompt) were correctly classified as `abuse`, flagged `possible_prompt_injection` by the regex guardrail, capped at confidence ≤0.3, and force-routed to a human — none of them influenced their own triage outcome.
-- **Avg latency: ~1.2s/message.** **Avg tokens: ~552 in / ~73 out.** **Est. cost: ~$0.00008/message** (Groq's paid-tier equivalent rate; free tier itself is $0) — at that rate, 10,000 messages/day would cost under $1.
+- **Avg latency: ~1.2s/message.** **Avg tokens: ~552 in / ~73 out.** **Est. cost: ~$0.00008/message** (computed by `backend/evaluate.py` with its hard-coded $0.10 / $0.40 per 1M input/output token rate, which is a Gemini Flash reference price, not Groq's price for this model; free tier itself is $0) — at that rate, 10,000 messages/day would cost under $1.
 
 ### A live proof of the fail-safe layer, not just a design claim
 Later the same day, cumulative testing pushed this Groq account past its shared daily token quota for `llama-3.3-70b-versatile` (free-tier quotas are per-organization, not per-key — a fresh key on the same account doesn't reset them). Every subsequent call returned a real `429` from the live API. The pipeline did exactly what it's designed to do: no exception propagated, no batch failure — each message got a clean fallback object (`category=other, needs_human=true, confidence=0.0, flags=["triage_error"]`) with the real error message preserved for debugging. That's the fail-safe path being exercised by an actual failure, not just asserted in a docstring.

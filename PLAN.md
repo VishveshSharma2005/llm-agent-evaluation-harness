@@ -1,8 +1,10 @@
-# FRONTLINE Triage System — Build Plan
+# Build Plan (original, for the FRONTLINE One-Day AI Build Challenge)
+
+> Historical planning note. Some items here (e.g. "retry once on malformed JSON") differ from what was built; see README.md for current behaviour.
 
 ## Architecture
 ```
-GATEWAY/
+llm-agent-evaluation-harness/
 ├── data/
 │   ├── messages.json          # ~40 synthetic customer messages (messy, adversarial)
 │   └── ground_truth.json      # 10 labeled messages for eval

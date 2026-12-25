@@ -1,3 +1,18 @@
+"""FastAPI server: JSON API plus the static dashboard in ``web/``.
+
+Results of the last triage run are held in an in-process cache (lost on
+restart). Run from the repository root: ``uvicorn backend.main:app``.
+
+Endpoints:
+    GET  /api/messages      the input dataset (data/messages.json)
+    GET  /api/ground_truth  the labelled subset (data/ground_truth.json)
+    GET  /api/meta          active provider, model id and dataset size
+    POST /api/triage        triage every message, cache and return results
+    GET  /api/results       cached results from the last run (or [])
+    POST /api/eval          score cached results (triaging first if none)
+    GET  /AI_DECISIONS.md   design write-up as text/markdown
+    GET  /                  dashboard (web/index.html)
+"""
 import json
 import os
 
@@ -16,7 +31,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data")
 WEB_DIR = os.path.join(ROOT, "web")
 
-app = FastAPI(title="FRONTLINE Triage")
+app = FastAPI(title="llm-agent-evaluation-harness")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

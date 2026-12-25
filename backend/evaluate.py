@@ -1,7 +1,37 @@
+"""Evaluation layer: score triage output against hand-labelled ground truth.
+
+Each labelled field (category, priority, needs_human) is scored by exact match
+and reported as its own accuracy, so a run that is right on category but wrong
+on escalation is visible as such. The scored output is the *final* system
+output, i.e. after ``guardrails.apply_guardrails`` and any fail-safe fallback,
+not the raw model response.
+
+Latency and token counts are averaged over results that carry them (fallback
+results from failed calls have ``None`` and are excluded from those averages,
+but are still scored for accuracy). Cost is an estimate derived from the
+average token counts and a fixed per-token rate hard-coded below.
+"""
 from backend.schema import TriageResult
 
 
 def evaluate(results: list[TriageResult], ground_truth: list[dict]) -> dict:
+    """Score triage results against ground-truth labels.
+
+    Args:
+        results: Final ``TriageResult`` objects for a batch (any order).
+        ground_truth: Dicts with ``id``, ``category``, ``priority``,
+            ``needs_human`` and optional ``notes``. Only ids present in both
+            lists are scored; ground-truth ids with no result are skipped and
+            do not count toward ``n_evaluated``.
+
+    Returns:
+        A report dict with ``n_evaluated``; per-field exact-match accuracies
+        (``category_accuracy``, ``priority_accuracy``, ``needs_human_accuracy``,
+        each rounded to 3 decimals); ``avg_latency_ms``, ``avg_input_tokens``,
+        ``avg_output_tokens`` averaged over *all* results passed in (not only
+        the labelled ones); ``est_cost_per_message_usd``; and ``rows``, a
+        per-message expected/got/match breakdown with the model's confidence.
+    """
     gt_by_id = {g["id"]: g for g in ground_truth}
     res_by_id = {r.id: r for r in results}
 
